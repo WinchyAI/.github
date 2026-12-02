@@ -1,0 +1,895 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="winchy-logo" viewBox="0 0 740 740" role="img" aria-labelledby="wl-title">
+  <title id="wl-title">Winchy</title>
+  <!--
+    Winchy's logo, rigged. The app shows it with WinchyLogo.tsx, beside it, which sets the
+    attributes below from its props. Preview it on its own with: node docs/logo/serve.mjs
+
+    The rig (each group turns about the pivot its CSS gives it):
+      .rig                 the whole character
+    .post                the upright, behind the drum; the jib is clipped around it
+    .winch               the drum; the .bolts on its rim turn as the cable winds
+      .face                .eye-l .eye-r (.pupil, .lid), .brow-l .brow-r, .m-* mouths
+    .boom                the jib, about the shoulder pin
+      .plumb               cancels the jib's angle, so what hangs from it stays upright
+        .carry               the server, swinging with the hook while it hangs from it
+          .lift                how far down it is
+            .load                the sling and the server, about the hook's bowl:
+                                 .sling, .server (.slide is its drawer), .guts
+        .hook                swings about the sheave at the jib's tip
+          .cable, .drop        the cable, paid out to where the hook hangs
+
+    Controls are the custom properties on .winchy-logo (the jib's angle, where the eyes look,
+    eyelids, eyebrows, which mouth and eyes show). A reaction is a set of them: put
+    data-mood="happy" (laughing, surprised, effort, thinking, worried, sleepy, dizzy, wink) on the
+    <svg>, or set the properties yourself. A reaction plays for its hold property, then the app
+    takes data-mood off again (winchyLogoMotion.ts) and the face goes back to idle; a wink's eye
+    opens again before that (the wink property at 1 holds it shut instead). A reaction with a
+    leave property has a way out, which plays on the way back under data-leaving="MOOD" for that
+    long: sleepy wakes up. Without CSS it draws the idle pose.
+
+    The server: data-pose says where it is, and the winch moves it there.
+      away        there's none; the empty hook hangs up high
+      ground      set down on the ground, unhooked, its lights out
+      hooked      the hook lowered onto it
+      straining   lifted a little and wobbling: connecting (its power light blinks yellow)
+      lifting     being winched up
+      up          hanging from the hook, the default: connected
+      dropped     fallen back down: it couldn't connect (its lights blink red)
+    Each pose's step property is how long getting there takes. Poses only make sense in order
+    (a server is hooked before it's lifted), so the app doesn't set them: winchyLogoMotion.ts,
+    beside this file, walks from one to the next. data-open, while it's up, slides the
+    server's drawer out and pops up what's inside (a heatsink, memory, a turning fan), and the
+    face looks at it unless a reaction is set; shutting it takes the close-step property.
+
+    Palettes: data-palette="ocean" (forest, gold, berry, graphite) recolours the winch, the post,
+    the jib and the server: it sets three colours (body, frame, light) that the parts marked
+    .c-body, .c-frame and .c-light take. Outlines, the face and the lights keep their colours.
+    A palette goes with any skin.
+
+    Skins: data-skin="santa" dresses it up (a hat, a candy-cane hook, snow on the jib and the
+    server); data-skin="spring" makes it a bunny (ears, an Easter-egg hook, grass and flowers
+    on the server and the jib). A skin's pieces are drawn inside the rig groups they move with, each in a
+    <g class="skin skin-NAME" display="none"> that one rule shows, so without the attribute,
+    or without CSS, none of them show. Under [data-skin="NAME"] a skin may also recolour a
+    part that has a class for it (.hook-body) and give its pieces their own reactions to the
+    moods. It can draw its own set of the reactions' extras (.fx-*), with the same classes so
+    the moods show and move them as usual, placed to suit its pieces; one rule then hides the
+    plain set. It leaves the rest alone: the face, the reactions and the motion are the same
+    in every skin.
+  -->
+  <style>
+    .winchy-logo {
+      --boom: 0deg;              /* the jib: negative lifts the load */
+      --swing: 1.1deg;           /* how far the hook swings */
+      --look-x: .8; --look-y: 0;   /* where the eyes look, -1 to 1 */
+      --glance: 1;               /* 0 stops the eyes glancing away now and then */
+      --pupil: 1; --eye: 1;      /* pupil and eye size */
+      --lid: .1; --squint: 0;    /* upper and lower eyelids: 0 open, 1 shut */
+      --brow-l: 0deg; --brow-r: 0deg; --brow-ly: 0px; --brow-ry: 0px;
+      /* Which eyes, mouth and extras show: 0 or 1 */
+      --eyes: 1; --arc: 0; --shut: 0; --cross: 0; --wink: 0; --cheek: 0;
+      --calm: 1; --grin: 0; --laugh: 0; --oh: 0; --grit: 0; --wavy: 0; --hmm: 0; --tongue: 0;
+      --sweat: 0; --zzz: 0; --dots: 0; --lines: 0; --sparkle: 0; --stars: 0;
+      --lamp: #fefefe;
+      /* The colours a palette changes: the winch's body, and the frame (the post, the jib, the
+         server) with its highlight */
+      --body: #fc5f42; --frame: #6f3968; --light: #aa81a4;
+      --lamp-connecting: #ffc83d;   /* a connecting server's blinking power light */
+      --lamp-failed: #ff2347;       /* and its lights once it has failed to connect */
+      /* The server; data-pose and data-open set these. How far the hook and the server hang
+         below where they're drawn (carried); the server faded away; its sling on the
+         hook; its lights on, or blinking yellow while it connects; its drawer out */
+      --hook: 0; --load: 0; --away: 0; --sling: 1; --power: 1; --try: 0; --open: 0;
+      --sag: 0deg;               /* the jib giving under the load */
+      /* How the hook and the server move into a pose, and how long the whole move takes */
+      --move: .9s; --move-delay: 0s; --move-ease: cubic-bezier(.45, 0, .3, 1); --sling-delay: 0s;
+      --step: .2s; --close-step: .5s;
+    }
+
+    /* Palettes: data-palette="NAME" sets the three colours, which the parts marked .c-body,
+       .c-frame and .c-light take (the colours in their attributes are what you get without CSS) */
+    .c-body { fill: var(--body); }
+    .c-frame { fill: var(--frame); }
+    .c-light { fill: var(--light); }
+    .winchy-logo[data-palette="ocean"] { --body: #38b0ea; --frame: #2f4c8f; --light: #86a8e6; }
+    .winchy-logo[data-palette="forest"] { --body: #3cc08a; --frame: #2d5c4c; --light: #8fceb3; }
+    .winchy-logo[data-palette="gold"] { --body: #ffb42b; --frame: #85492d; --light: #dca57a; }
+    .winchy-logo[data-palette="berry"] { --body: #ff5d9b; --frame: #59286f; --light: #c58bdc; }
+    .winchy-logo[data-palette="graphite"] { --body: #9a9aa2; --frame: #3b3b42; --light: #8b8b94; }
+
+    /* Looking into the server: the face looks at its drawer, curious, unless a reaction is set */
+    .winchy-logo[data-open]:is(:not([data-pose]), [data-pose="up"]) { --open: 1; }
+    .winchy-logo:not([data-mood])[data-open]:is(:not([data-pose]), [data-pose="up"]) {
+      --look-x: 1; --look-y: .15; --glance: 0; --lid: 0;
+      --brow-r: 6deg; --brow-ly: -5px; --brow-ry: -10px;
+    }
+
+    /* Reactions */
+    .winchy-logo[data-mood="happy"] { --lid: 0; --calm: 0; --grin: 1; --cheek: 1; }
+    .winchy-logo[data-mood="laughing"] {
+      --boom: -4.5deg; --swing: 2.2deg; --eyes: 0; --arc: 1; --calm: 0; --laugh: 1;
+      --brow-ly: -7px; --brow-ry: -8px; --sparkle: 1;
+    }
+    .winchy-logo[data-mood="surprised"] {
+      --boom: 3deg; --swing: 3.2deg; --lid: 0; --eye: 1.14; --pupil: .5; --look-x: .45; --glance: 0;
+      --brow-l: -8deg; --brow-r: 8deg; --brow-ly: -13px; --brow-ry: -15px;
+      --calm: 0; --oh: 1; --lines: 1;
+    }
+    .winchy-logo[data-mood="effort"] {
+      --boom: -4deg; --swing: .5deg; --lid: .36; --squint: .2; --glance: 0;
+      --brow-l: 17deg; --brow-r: -15deg; --brow-ly: 7px; --brow-ry: 9px;
+      --calm: 0; --grit: 1; --sweat: 1;
+    }
+    .winchy-logo[data-mood="thinking"] {
+      --look-x: -.45; --look-y: -.85; --glance: 0; --lid: .1;
+      --brow-l: -11deg; --brow-ly: -9px; --brow-r: 7deg; --brow-ry: 3px;
+      --calm: 0; --hmm: 1; --dots: 1;
+    }
+    .winchy-logo[data-mood="worried"] {
+      --boom: 2deg; --swing: 2.6deg; --lid: 0; --eye: 1.05; --pupil: .68; --glance: 0;
+      --brow-l: -17deg; --brow-r: 19deg; --brow-ly: -4px; --brow-ry: -6px;
+      --calm: 0; --wavy: 1; --sweat: 1; --lamp: #fc5f42;
+    }
+    .winchy-logo[data-mood="sleepy"] {
+      --boom: 16deg; --swing: .4deg; --eyes: 0; --shut: 1;
+      --brow-l: -5deg; --brow-r: 7deg; --brow-ly: 5px; --brow-ry: 7px;
+      --calm: 0; --oh: 1; --zzz: 1;
+    }
+    .winchy-logo[data-mood="dizzy"] {
+      --boom: 6deg; --swing: 4.2deg; --eyes: 0; --cross: 1;
+      --brow-l: -13deg; --brow-r: 15deg; --brow-ly: -3px; --brow-ry: -4px;
+      --calm: 0; --wavy: 1; --tongue: 1; --stars: 1; --lamp: #fc5f42;
+    }
+    .winchy-logo[data-mood="wink"] { --lid: 0; --calm: 0; --grin: 1; --cheek: 1; --glance: 0; }
+    /* How long each reaction plays before the face goes back to idle: a few of its own beats */
+    .winchy-logo[data-mood] { --hold: 2.4s; }
+    .winchy-logo[data-mood="surprised"] { --hold: 1.6s; }
+    .winchy-logo[data-mood="wink"] { --hold: 1.5s; }
+    .winchy-logo[data-mood="laughing"] { --hold: 2.5s; }   /* four hops */
+    .winchy-logo[data-mood="thinking"] { --hold: 3s; }     /* two rounds of the dots */
+    .winchy-logo[data-mood="dizzy"] { --hold: 3.4s; }      /* two wobbles */
+    .winchy-logo[data-mood="sleepy"] { --hold: 4.4s; --leave: .7s; }   /* one doze, then waking up */
+
+    /* The server's poses (see the top). Unless a reaction is set, the face only watches it, on
+       the ground, while it's tried and once it has dropped: effort and worry are reactions the
+       app plays, never held by a pose, so idle always looks idle. */
+    .winchy-logo[data-pose="away"] { --hook: -45; --load: 104; --away: 1; --sling: 0; --power: 0; --sag: -1deg; --step: .6s; }
+    .winchy-logo[data-pose="ground"] { --hook: -45; --load: 104; --sling: 0; --power: 0; --move: .8s; --move-delay: .15s; --step: .95s; }
+    .winchy-logo[data-pose="hooked"] {
+      --hook: 104; --load: 104; --power: 0; --move: 1.1s; --move-ease: cubic-bezier(.3, 0, .2, 1); --sling-delay: .8s; --step: 1.2s;
+    }
+    .winchy-logo[data-pose="straining"] {
+      --hook: 62; --load: 62; --try: 1; --sag: 1.6deg; --move: .7s; --move-ease: cubic-bezier(.2, .7, .3, 1); --step: .7s;
+    }
+    .winchy-logo[data-pose="lifting"] { --sag: .8deg; --move: 1.3s; --move-ease: cubic-bezier(.5, 0, .4, 1); --step: 1.3s; }
+    .winchy-logo[data-pose="dropped"] { --hook: 104; --load: 104; --move: .34s; --move-ease: cubic-bezier(.6, 0, 1, .6); --step: .7s; }
+    /* While the server rests on the ground the jib keeps still, whatever the reaction, so the
+       server stays put */
+    .winchy-logo:is([data-pose="ground"], [data-pose="hooked"], [data-pose="dropped"])[data-pose] { --boom: 0deg; }
+    .winchy-logo:not([data-mood]):is([data-pose="ground"], [data-pose="hooked"], [data-pose="dropped"]) {
+      --look-x: .9; --look-y: 1; --glance: 0; --lid: 0; --brow-ly: -4px; --brow-ry: -6px;
+    }
+    .winchy-logo:not([data-mood])[data-pose="straining"] { --look-x: .9; --look-y: .7; --glance: 0; --brow-ly: -4px; --brow-ry: -5px; }
+
+    /* Skins: each shows its own pieces, then changes what else it needs to */
+    .winchy-logo[data-skin="santa"] .skin-santa { display: inline; }
+    .winchy-logo[data-skin="santa"] .hook-body { fill: #fefefe; }
+    /* It has its own reactions' extras, so the plain ones step aside */
+    .winchy-logo[data-skin="santa"] .fx:not(.skin *) { display: none; }
+    .santa-hat { transform-origin: 166px 345px; transition: translate .7s ease-in-out, rotate .7s ease-in-out; }
+    [data-mood="sleepy"] .santa-hat { translate: 5px 9px; rotate: 5deg; }
+    @keyframes wl-hat-pop { 0%, 100% { transform: none; } 30% { transform: translate(-3px, -30px) rotate(-7deg); } 62% { transform: translateY(2px); } }
+    [data-mood="surprised"] .santa-hat { animation: wl-hat-pop .7s cubic-bezier(.3, 1.4, .5, 1); }
+    .winchy-logo[data-skin="spring"] .skin-spring { display: inline; }
+    .winchy-logo[data-skin="spring"] .hook-body { fill: #a8e0c8; }
+    .winchy-logo[data-skin="spring"] .fx:not(.skin *) { display: none; }
+    /* The ears: they droop when sleepy, prick up when surprised, twitch now and then */
+    .ear { transition: rotate .7s ease-in-out; }
+    .ear-l { transform-origin: 172px 352px; }
+    .ear-r { transform-origin: 286px 344px; }
+    @keyframes wl-ear-twitch { 0%, 94%, 100% { rotate: 0deg; } 96% { rotate: -6deg; } 98% { rotate: 3deg; } }
+    .ear-l { animation: wl-ear-twitch 9s ease-in-out infinite; }
+    .ear-r { animation: wl-ear-twitch 11s ease-in-out -4s infinite; }
+    :is([data-mood="sleepy"], [data-mood="surprised"]) .ear { animation: none; }
+    [data-mood="sleepy"] .ear-l { rotate: -32deg; }
+    [data-mood="sleepy"] .ear-r { rotate: 30deg; }
+    [data-mood="surprised"] .ear-l { rotate: 6deg; }
+    [data-mood="surprised"] .ear-r { rotate: -6deg; }
+    .fx-petals g { animation: wl-twinkle 1.1s ease-in-out infinite; }
+
+    /* Pivots and poses */
+    .rig { transform-origin: 240px 627px; }
+    .winch { transform-origin: 240px 627px; }
+    .boom { transform-origin: 240px 227.5px; rotate: calc(var(--boom) + var(--sag)); }
+    .plumb { transform-origin: 494.5px 108px; rotate: calc((var(--boom) + var(--sag)) * -1); }
+    .boom, .plumb { transition: rotate .8s cubic-bezier(.3, 1.45, .5, 1); }
+    .hook, .carry { transform-origin: 494.5px 108px; }
+    .load { transform-origin: 507px 224px; }
+    .face { transform-origin: 214px 476.5px; }
+
+    .eye-l, .eye-l * { transform-origin: 169.7px 448.5px; }
+    .eye-r, .eye-r * { transform-origin: 243.2px 445px; }
+    .eye { scale: var(--eye); transition: scale .3s cubic-bezier(.3, 1.6, .5, 1); }
+    .pupil { transform: translate(calc(var(--look-x) * 10px), calc(var(--look-y) * 9px)); transition: transform .22s ease-out; }
+    .iris { scale: var(--pupil); transition: scale .25s cubic-bezier(.3, 1.6, .5, 1); }
+    .lid-up { translate: 0 calc(var(--lid) * 62px); }
+    .eye-l .lid-up { rotate: calc(var(--brow-l) * .8); }
+    .eye-r .lid-up { rotate: calc(var(--brow-r) * .8); }
+    .lid-low { translate: 0 calc(var(--squint) * -62px); }
+    .lid { transition: translate .22s ease-out, rotate .22s ease-out; }
+    .eye-open { opacity: var(--eyes); transition: opacity .12s; }
+    .eye-l .eye-open { opacity: calc(var(--eyes) * (1 - var(--wink))); }
+    .eye-arc { opacity: var(--arc); scale: calc(.5 + .5 * var(--arc)); }
+    .eye-shut { opacity: var(--shut); scale: calc(.5 + .5 * var(--shut)); }
+    .eye-l .eye-shut { opacity: max(var(--shut), var(--wink)); scale: calc(.5 + .5 * max(var(--shut), var(--wink))); }
+    .eye-cross { opacity: var(--cross); scale: calc(.5 + .5 * var(--cross)); }
+    .v { transition: opacity .1s, scale .3s cubic-bezier(.3, 1.7, .5, 1); }
+    .cheek { opacity: var(--cheek); transition: opacity .15s; }
+
+    .brow-l { transform-origin: 172px 404px; rotate: var(--brow-l); translate: 0 var(--brow-ly); }
+    .brow-r { transform-origin: 245px 397px; rotate: var(--brow-r); translate: 0 var(--brow-ry); }
+    .brow { transition: rotate .3s cubic-bezier(.3, 1.7, .5, 1), translate .3s cubic-bezier(.3, 1.7, .5, 1); }
+
+    .m { transform-origin: 221px 527px; transition: opacity .1s, scale .32s cubic-bezier(.3, 1.7, .5, 1); }
+    .m-calm { opacity: var(--calm); scale: calc(.55 + .45 * var(--calm)); }
+    .m-grin { opacity: var(--grin); scale: calc(.55 + .45 * var(--grin)); }
+    .m-laugh { opacity: var(--laugh); scale: calc(.55 + .45 * var(--laugh)); }
+    .m-oh { opacity: var(--oh); scale: calc(.55 + .45 * var(--oh)); }
+    .m-grit { opacity: var(--grit); scale: calc(.55 + .45 * var(--grit)); }
+    .m-wavy { opacity: var(--wavy); scale: calc(.55 + .45 * var(--wavy)); }
+    .m-hmm { opacity: var(--hmm); scale: calc(.55 + .45 * var(--hmm)); }
+    .m-tongue { opacity: var(--tongue); transform-origin: 222px 531px; scale: 1 var(--tongue); transition: opacity .1s, scale .4s cubic-bezier(.3, 1.9, .5, 1) .1s; }
+
+    .fx { transition: opacity .2s; }
+    .fx path, .fx circle { transform-box: fill-box; transform-origin: center; }
+    .fx-sweat { opacity: var(--sweat); }
+    .fx-zzz { opacity: var(--zzz); }
+    .fx-dots { opacity: var(--dots); }
+    .fx-lines { opacity: var(--lines); }
+    .fx-sparkle { opacity: var(--sparkle); }
+    .fx-stars { opacity: var(--stars); }
+    .lamp { fill: var(--lamp); }
+
+    /* The winch: the hook and the server move together while it's on the hook, the cable pays
+       out to the hook, and the drum turns as it does */
+    .drop { translate: 0 calc(var(--hook) * 1px); }
+    .lift { translate: 0 calc(var(--load) * 1px); }
+    .cable { transform-box: fill-box; transform-origin: top; scale: 1 calc((72 + var(--hook)) / 72); }
+    .bolts { rotate: calc(var(--hook) * -2.4deg); }
+    .drop, .lift, .cable, .bolts {
+      transition-property: translate, scale, rotate;
+      transition-duration: var(--move); transition-timing-function: var(--move-ease); transition-delay: var(--move-delay);
+    }
+    /* Fading in where it lands, and out where it was */
+    .load { opacity: calc(1 - var(--away)); transition: opacity .6s ease-in-out; }
+    .sling { opacity: var(--sling); transition: opacity .3s var(--sling-delay); }
+    .server { transform-box: fill-box; transform-origin: 50% 100%; }
+    .lit { opacity: var(--power); transition: opacity .15s; }
+    .lamp-act { fill-opacity: calc(1 - var(--try)); }
+    .lamp-on { fill: color-mix(in srgb, var(--lamp-connecting) calc(var(--try) * 100%), var(--lamp)); transition: fill .4s; }
+
+    /* The drawer slides out along the server's length, then what's inside pops up; closing
+       drops them first, then slides the drawer home. */
+    .slide {
+      translate: calc(var(--open) * 56px) calc(var(--open) * 6.2px);
+      transition: translate .28s cubic-bezier(.5, 0, .45, 1.25) .12s;
+    }
+    .part {
+      translate: 0 calc((1 - var(--open)) * 64px);
+      transition: translate .16s cubic-bezier(.55, 0, 1, .55);
+    }
+    .ram { --i: 1; }
+    .fan { --i: 2; }
+    .blades { transform-origin: 645px 344px; }
+    .winchy-logo[data-open]:is(:not([data-pose]), [data-pose="up"]) .slide { transition: translate .55s cubic-bezier(.3, 1.5, .5, 1); }
+    .winchy-logo[data-open]:is(:not([data-pose]), [data-pose="up"]) .part {
+      transition: translate .45s cubic-bezier(.3, 1.7, .5, 1) calc(.3s + var(--i, 0) * .06s);
+    }
+
+    /* Idle life */
+    @keyframes wl-boom { 0%, 100% { transform: rotate(0); animation-timing-function: ease-out; } 25% { transform: rotate(.7deg); animation-timing-function: ease-in-out; } 75% { transform: rotate(-.8deg); animation-timing-function: ease-in; } }
+    @keyframes wl-plumb { 0%, 100% { transform: rotate(0); animation-timing-function: ease-out; } 25% { transform: rotate(-.7deg); animation-timing-function: ease-in-out; } 75% { transform: rotate(.8deg); animation-timing-function: ease-in; } }
+    @keyframes wl-swing { 0%, 100% { transform: rotate(0); animation-timing-function: ease-out; } 25% { transform: rotate(var(--swing)); animation-timing-function: ease-in-out; } 75% { transform: rotate(calc(var(--swing) * -1)); animation-timing-function: ease-in; } }
+    @keyframes wl-sway { 0%, 100% { transform: rotate(0); animation-timing-function: ease-out; } 25% { transform: rotate(calc(var(--swing) * -.5)); animation-timing-function: ease-in-out; } 75% { transform: rotate(calc(var(--swing) * .5)); animation-timing-function: ease-in; } }
+    @keyframes wl-blink { 0%, 43%, 49%, 91%, 94.5%, 98%, 100% { transform: scaleY(1); } 46%, 92.8%, 96.2% { transform: scaleY(.07); } }
+    @keyframes wl-glance { 0%, 58%, 76%, 100% { translate: 0 0; } 62%, 72% { translate: calc(var(--glance) * -14px) calc(var(--glance) * 2px); } }
+    @keyframes wl-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.012, .988); } }
+    @keyframes wl-act { 0%, 4%, 8%, 100% { opacity: 1; } 2%, 6% { opacity: .12; } }
+    @keyframes wl-busy { 0%, 12%, 30%, 38%, 46%, 80% { opacity: 1; } 6%, 24%, 34%, 42%, 62% { opacity: .12; } }
+    @keyframes wl-seek { 0%, 100% { opacity: 1; } 50% { opacity: calc(1 - var(--try) * .88); } }
+    @keyframes wl-warn { 0%, 100% { opacity: 1; } 50% { opacity: .12; } }
+    @keyframes wl-standby { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+    /* Straining at the load, and landing on the ground with a bump */
+    @keyframes wl-strain { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(1.4deg); } 75% { transform: rotate(-1.4deg); } }
+    @keyframes wl-land { 0% { scale: 1; } 30% { scale: 1.05 .9; } 65% { scale: .98 1.03; } 100% { scale: 1; } }
+    @keyframes wl-alarm {
+      0%, 100% { fill: var(--lamp-failed); fill-opacity: 1; opacity: 1; }
+      50% { fill: var(--lamp-failed); fill-opacity: 1; opacity: .15; }
+    }
+    .boom { animation: wl-boom 5.6s infinite; }
+    .plumb { animation: wl-plumb 5.6s infinite; }
+    .hook, .carry { animation: wl-swing 2.8s infinite; }
+    .load { animation: wl-sway 2.8s .5s infinite backwards; }
+    .eye-open { animation: wl-blink 6.4s linear infinite; }
+    .pupil { animation: wl-glance 9s ease-in-out infinite; }
+    .face { animation: wl-breathe 3.6s ease-in-out infinite; }
+    /* Activity: a blip now and then, each server on its own rhythm */
+    .lamp-act { animation: wl-act 9s step-end infinite; }
+    .lamp-on { animation: wl-seek 2s step-end infinite; }
+    /* Hanging still while it's winched; on the ground it doesn't swing at all, and while it rests
+       there the jib keeps still too */
+    .winchy-logo:is([data-pose="hooked"], [data-pose="straining"], [data-pose="lifting"], [data-pose="dropped"]) :is(.hook, .carry, .load),
+    .winchy-logo:is([data-pose="ground"], [data-pose="away"]) :is(.carry, .load),
+    .winchy-logo:is([data-pose="ground"], [data-pose="hooked"], [data-pose="dropped"])[data-pose] :is(.boom, .plumb) { animation: none; }
+    .winchy-logo[data-pose="straining"] .load { animation: wl-strain .5s ease-in-out infinite; }
+    .winchy-logo[data-pose="dropped"] .server { animation: wl-land .4s ease-out .3s backwards; }
+    /* Dropped, its lights blink red, taking turns */
+    .winchy-logo[data-pose="dropped"] .lamp { animation: wl-alarm 1.2s step-end infinite; }
+    .winchy-logo[data-pose="dropped"] .lamp-act { animation-delay: .6s; }
+    @keyframes wl-spin { to { transform: rotate(360deg); } }
+    .winchy-logo[data-open]:is(:not([data-pose]), [data-pose="up"]) .blades { animation: wl-spin 2.4s linear infinite; }
+
+    /* What each reaction does */
+    @keyframes wl-hop { 0%, 100% { transform: translateY(0) scale(1.03, .97); } 45% { transform: translateY(-11px) scale(.98, 1.03); } }
+    @keyframes wl-jolt { 0% { transform: scale(1); } 22% { transform: translateY(-16px) scale(.95, 1.07); } 55% { transform: scale(1.03, .97); } 100% { transform: scale(1); } }
+    @keyframes wl-shake { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(-1.6px, .8px); } 50% { transform: translate(1.2px, -.6px); } 75% { transform: translate(-.8px, -1px); } }
+    @keyframes wl-heave { 0%, 100% { transform: rotate(1.4deg); } 40% { transform: rotate(-1.6deg); } 55% { transform: rotate(-.6deg); } 70% { transform: rotate(-1.8deg); } }
+    @keyframes wl-unheave { 0%, 100% { transform: rotate(-1.4deg); } 40% { transform: rotate(1.6deg); } 55% { transform: rotate(.6deg); } 70% { transform: rotate(1.8deg); } }
+    @keyframes wl-wobble { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+    @keyframes wl-nod { 0%, 100% { transform: rotate(0); } 35% { transform: rotate(5deg) translateY(3px); } }
+    /* The wink: the left eye squeezes shut, holds, and opens again; its brow dips, the other lifts */
+    @keyframes wl-wink-open {
+      0% { opacity: 1; scale: 1; animation-timing-function: ease-in; }
+      9% { opacity: 1; scale: 1 .1; }
+      10%, 66% { opacity: 0; scale: 1 .1; }
+      67% { opacity: 1; scale: 1 .1; animation-timing-function: ease-out; }
+      82% { scale: 1 1.04; }
+      100% { opacity: 1; scale: 1; }
+    }
+    @keyframes wl-wink-shut {
+      0%, 9% { opacity: 0; scale: .6; }
+      10% { opacity: 1; scale: .6; }
+      17% { scale: 1.1; }
+      24%, 66% { opacity: 1; scale: 1; }
+      67%, 100% { opacity: 0; scale: .6; }
+    }
+    @keyframes wl-wink-brow { 0%, 100% { transform: translateY(0); } 12%, 62% { transform: translateY(var(--dip)); } }
+    @keyframes wl-doze { 0%, 100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.02, .975) rotate(1.2deg); } }
+    /* Sleepy: the jib sinks slowly as if nodding off, then jerks back up and sags again */
+    @keyframes wl-nod-off { 0%, 100% { transform: rotate(0); animation-timing-function: ease-in-out; } 58% { transform: rotate(3.4deg); animation-timing-function: ease-out; } 66% { transform: rotate(1.2deg); animation-timing-function: ease-in-out; } 78% { transform: rotate(2.2deg); } }
+    @keyframes wl-nod-off-back { 0%, 100% { transform: rotate(0); animation-timing-function: ease-in-out; } 58% { transform: rotate(-3.4deg); animation-timing-function: ease-out; } 66% { transform: rotate(-1.2deg); animation-timing-function: ease-in-out; } 78% { transform: rotate(-2.2deg); } }
+    @keyframes wl-snore { 0%, 100% { transform: scale(.42); } 50% { transform: scale(.6); } }
+    @keyframes wl-chatter { 0%, 100% { transform: translateY(0) scaleY(1); } 50% { transform: translateY(.8px) scaleY(.93); } }
+    @keyframes wl-ripple { 0%, 100% { transform: translateX(-2.5px); } 50% { transform: translateX(2.5px); } }
+    @keyframes wl-fly { 0% { transform: translateY(12px) scale(.3); opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { transform: translateY(-34px) scale(1); opacity: 0; } }
+    @keyframes wl-float { 0% { transform: translate(0, 0) scale(.5); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(-26px, -46px) scale(1.15); opacity: 0; } }
+    @keyframes wl-dot { 0%, 60%, 100% { transform: scale(.72); } 30% { transform: scale(1.12); } }
+    @keyframes wl-burst { 0% { transform: scale(.4); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+    @keyframes wl-twinkle { 0%, 100% { transform: scale(.35) rotate(0); } 50% { transform: scale(1) rotate(45deg); } }
+    @keyframes wl-orbit { 0%, 100% { transform: translate(-40px, 0) scale(.85); } 25% { transform: translate(0, 9px) scale(1.1); } 50% { transform: translate(40px, 0) scale(.85); } 75% { transform: translate(0, -9px) scale(.6); } }
+
+    [data-mood="laughing"] .rig { animation: wl-hop .62s ease-in-out infinite; }
+    [data-mood="laughing"] :is(.hook, .carry) { animation-duration: 1.24s; }
+    [data-mood="laughing"] .load { animation-duration: 1.24s; }
+    [data-mood="surprised"] .rig { animation: wl-jolt .55s cubic-bezier(.3, 1.4, .5, 1); }
+    [data-mood="surprised"] .eye-open { animation: none; }
+    [data-mood="effort"] .winch { animation: wl-shake .13s linear infinite; }
+    [data-mood="effort"] .boom { animation: wl-heave 1.5s ease-in-out infinite; }
+    [data-mood="effort"] .plumb { animation: wl-unheave 1.5s ease-in-out infinite; }
+    [data-mood="effort"] .m-grit { animation: wl-chatter .16s linear infinite; }
+    [data-mood="effort"] .lamp-act { animation-name: wl-busy; animation-duration: 1.4s; }
+    [data-mood="worried"] .winch { animation: wl-shake .22s linear infinite; }
+    [data-mood="worried"] .m-wavy path { animation: wl-ripple .5s ease-in-out infinite; }
+    [data-mood="worried"] .lamp-on { animation: wl-warn 1.6s step-end infinite; }
+    [data-mood="sleepy"] .face { animation: wl-doze 4.4s ease-in-out infinite; }
+    [data-mood="sleepy"] .m-oh ellipse { animation: wl-snore 4.4s ease-in-out infinite; transform-origin: 224px 531px; }
+    [data-mood="sleepy"] .boom { animation: wl-nod-off 8.8s infinite; }
+    [data-mood="sleepy"] .plumb { animation: wl-nod-off-back 8.8s infinite; }
+    [data-mood="sleepy"] :is(.hook, .carry, .load) { animation-duration: 4.4s; }
+    [data-mood="sleepy"] .lamp-act { animation: none; opacity: .12; }
+    [data-mood="sleepy"] .lamp-on { animation: wl-standby 4.4s ease-in-out infinite; }
+    [data-mood="dizzy"] .face { animation: wl-wobble 1.7s ease-in-out infinite; }
+    [data-mood="dizzy"] .m-wavy path { animation: wl-ripple .9s ease-in-out infinite; }
+    [data-mood="dizzy"] .lamp { animation: wl-warn 1s step-end infinite; }
+    [data-mood="wink"] .face { animation: wl-breathe 3.6s ease-in-out infinite, wl-nod .5s ease-out; }
+    [data-mood="wink"] .eye-l .eye-open { animation: wl-blink 6.4s linear infinite, wl-wink-open 1.1s linear; }
+    [data-mood="wink"] .eye-l .eye-shut { animation: wl-wink-shut 1.1s linear; }
+    [data-mood="wink"] .brow { animation: wl-wink-brow 1.1s cubic-bezier(.3, 1.5, .5, 1); }
+    [data-mood="wink"] .brow-l { --dip: 4px; }
+    [data-mood="wink"] .brow-r { --dip: -6px; }
+
+    /* Waking up from sleepy, gently: the shut eyes give way to heavy open ones, which linger and
+       then open the rest of the way; the snore's mouth flattens and widens into the calm one's line, the brows
+       lift, the jib rises slowly and the zzz fade. The upper lids go no lower than heavy (36px),
+       past which the eye would show above them. */
+    @keyframes wl-wake-open { 0% { opacity: 0; } 25%, 100% { opacity: 1; } }
+    @keyframes wl-wake-shut { 0% { opacity: 1; scale: 1; } 25%, 100% { opacity: 0; scale: .9; } }
+    @keyframes wl-wake-lid { 0% { translate: 0 36px; } 40% { translate: 0 28px; } 100% { translate: 0 6.2px; } }
+    /* The mouth morphs: the snore's ellipse (about half size, as it was) stretches into the calm
+       line's length and flattens to its thickness, tilted to its slope and set where its middle
+       is. Once they coincide the stroked curve takes over, which can't be seen (68-76%). */
+    @keyframes wl-wake-snore {
+      0% { transform: translate(0, 0) rotate(0deg) scale(.5, .5); }
+      55% { transform: translate(-1.4px, -2px) rotate(-5deg) scale(1.15, .4); }
+      100% { transform: translate(-2.5px, -3.5px) rotate(-8deg) scale(1.65, .17); }
+    }
+    @keyframes wl-wake-oh { 0%, 68% { opacity: 1; scale: 1; } 76%, 100% { opacity: 0; scale: 1; } }
+    @keyframes wl-wake-mouth { 0%, 68% { opacity: 0; scale: 1; } 76%, 100% { opacity: 1; scale: 1; } }
+    @keyframes wl-wake-brow { 0% { translate: 0 6px; } 100% { translate: 0 0; } }
+    [data-leaving="sleepy"] .eye-open { animation: wl-blink 6.4s linear infinite, wl-wake-open .7s ease-out; }
+    [data-leaving="sleepy"] .eye-shut { animation: wl-wake-shut .7s ease-out; }
+    [data-leaving="sleepy"] .lid-up { animation: wl-wake-lid .7s ease-in-out; }
+    [data-leaving="sleepy"] .m-oh { animation: wl-wake-oh .7s linear; }
+    [data-leaving="sleepy"] .m-oh ellipse { animation: wl-wake-snore .48s cubic-bezier(.4, 0, .2, 1) both; transform-origin: 224px 531px; }
+    [data-leaving="sleepy"] .m-calm { animation: wl-wake-mouth .7s linear; }
+    [data-leaving="sleepy"] .brow { animation: wl-wake-brow .7s ease-in-out; }
+    [data-leaving="sleepy"] :is(.boom, .plumb) { transition: rotate .7s ease-in-out; }
+    [data-leaving="sleepy"] .fx-zzz { transition-duration: .5s; }
+
+    .fx-sweat path { animation: wl-fly .9s ease-out infinite; }
+    .fx-zzz path { animation: wl-float 3.3s linear infinite; }
+    .fx-dots circle { animation: wl-dot 1.5s ease-in-out infinite; }
+    .fx-lines { transform-origin: 216px 440px; }
+    [data-mood="surprised"] .fx-lines { animation: wl-burst .35s cubic-bezier(.3, 1.6, .5, 1); }
+    .fx-sparkle path { animation: wl-twinkle 1.1s ease-in-out infinite; }
+    .fx-stars path { animation: wl-orbit 1.8s linear infinite; }
+    .fx > :nth-child(2), .fx > :nth-child(2) > path { animation-delay: -.33s; }
+    .fx > :nth-child(3), .fx > :nth-child(3) > path { animation-delay: -.66s; }
+    .fx-dots > :nth-child(1) { animation-delay: -.5s; }
+    .fx-dots > :nth-child(2) { animation-delay: -.25s; }
+    .fx-dots > :nth-child(3) { animation-delay: 0s; }
+    .fx-zzz > :nth-child(2) { animation-delay: -1.1s; }
+    .fx-zzz > :nth-child(3) { animation-delay: -2.2s; }
+    .fx-stars > :nth-child(2) { animation-delay: -.6s; }
+    .fx-stars > :nth-child(3) { animation-delay: -1.2s; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .winchy-logo * { animation: none !important; transition: none !important; }
+      .winchy-logo { --step: 0s !important; --close-step: 0s !important; }
+    }
+  </style>
+
+  <defs>
+    <clipPath id="wl-eye-l"><ellipse cx="169.7" cy="448.5" rx="17.6" ry="30.4"/></clipPath>
+    <clipPath id="wl-eye-r"><ellipse cx="243.2" cy="445" rx="21.1" ry="32.6"/></clipPath>
+    <!-- Chain links along x: one seen face on, one edge on -->
+    <g id="wl-link" fill="none">
+      <rect x="-10" y="-8.5" width="20" height="17" rx="5" stroke="#0b0a0a" stroke-width="10.5"/>
+      <rect x="-10" y="-8.5" width="20" height="17" rx="5" stroke="#424141" stroke-width="4.5"/>
+    </g>
+    <g id="wl-link-edge">
+      <rect x="-13.5" y="-7.5" width="27" height="15" rx="7.5" fill="#424141" stroke="#0b0a0a" stroke-width="4"/>
+    </g>
+    <!-- A server's front panel, less its lights: two drive slots and a vent -->
+    <g id="wl-slots">
+      <path d="M519 416.800V427.800M527 416.200V427.200M535 415.600V426.600M543 415V426M551 414.400V425.400" fill="none" stroke="#0b0a0a" stroke-width="3.6"/>
+      <path d="M601 383.4L662.5 379.1V395L601 399.4ZM613 408.4L662.5 404.9V419.8L613 423.4Z" fill="#0b0a0a" stroke="#0b0a0a" stroke-width="4"/>
+      <path d="M606.5 391.6L657 388M619 415.8L657 413.1" fill="none" stroke="#fefefe" stroke-width="4"/>
+    </g>
+    <path id="wl-hook-shape" d="M502.5 110V168C503 178 515 180 521.9 188.9A22 22 0 0 1 505 225C497 225.5 489 221 478 213C482 226 493 242 505 242.5A39.5 39.5 0 0 0 532.9 175.1C526 168 512 170 512 160V110Z"/>
+    <!-- Santa's: the hook's stripes -->
+    <pattern id="wl-candy" patternUnits="userSpaceOnUse" width="24" height="24" patternTransform="rotate(-38)">
+      <rect width="24" height="11" fill="#d3233a"/>
+    </pattern>
+    <!-- Spring's: the hook painted like an Easter egg -->
+    <pattern id="wl-egg" patternUnits="userSpaceOnUse" width="40" height="40" patternTransform="rotate(-20)">
+      <rect y="4" width="40" height="8" fill="#ffd95a"/>
+      <path d="M0 26L5 20L10 26L15 20L20 26L25 20L30 26L35 20L40 26" fill="none" stroke="#f7a8c4" stroke-width="5"/>
+    </pattern>
+    <!-- A daisy -->
+    <g id="wl-daisy">
+      <g fill="#fefefe" stroke="#0b0a0a" stroke-width="4">
+        <ellipse cy="-9" rx="5.5" ry="9"/>
+        <ellipse cy="-9" rx="5.5" ry="9" transform="rotate(72)"/>
+        <ellipse cy="-9" rx="5.5" ry="9" transform="rotate(144)"/>
+        <ellipse cy="-9" rx="5.5" ry="9" transform="rotate(216)"/>
+        <ellipse cy="-9" rx="5.5" ry="9" transform="rotate(288)"/>
+      </g>
+      <circle r="6" fill="#ffc83d" stroke="#0b0a0a" stroke-width="4"/>
+    </g>
+    <!-- Above the top edge of the top server's drawer front, less its outline -->
+    <clipPath id="wl-rim"><path d="M500 369.3L690 352.6V240H500Z"/></clipPath>
+    <!-- Everywhere but the post, outline and all -->
+    <clipPath id="wl-off-post">
+      <path clip-rule="evenodd" d="M-100 -100H900V900H-100ZM199.5 300V218.25A43.25 43.25 0 0 1 255.25 176.85A43.25 43.25 0 0 1 311 218.25V300Z"/>
+    </clipPath>
+    <!-- Above the middle of the drum's outline -->
+    <clipPath id="wl-off-drum">
+      <path d="M-100 476.5H97.5A118.75 145 0 0 1 216.25 331.5H272A118.75 145 0 0 1 390.75 476.5H900V-100H-100Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- The artwork is in the coordinates of the picture it was traced from. -->
+  <g class="art" transform="translate(-18 -11)" stroke-linejoin="round" stroke-linecap="round">
+    <g class="rig">
+      <g class="post">
+        <g class="c-frame" fill="#6f3968" stroke="#0b0a0a" stroke-width="22" paint-order="stroke">
+          <path d="M235.5 386V218.25A32.25 32.25 0 0 1 300 218.25V290C300 318 306 340 327 355C337 362 342 372 334 386Z"/>
+          <path d="M275 372V218.25A32.25 32.25 0 0 0 210.5 218.25V290C210.5 318 204 336 188 342C178 346 172 356 182 372Z"/>
+        </g>
+        <circle cx="240" cy="227.5" r="23" fill="#0b0a0a"/>
+        <circle cx="240" cy="227.5" r="12" fill="#fefefe"/>
+      </g>
+
+      <g class="winch">
+        <g class="c-body" fill="#fc5f42" stroke="#0b0a0a" stroke-width="10">
+          <path d="M216.25 331.5H272A118.75 145 0 0 1 272 621.5H216.25A118.75 145 0 0 1 216.25 331.5Z"/>
+          <ellipse cx="216.25" cy="476.5" rx="118.75" ry="145"/>
+        </g>
+        <!-- Bolts round the drum's rim, turning as the cable winds on: on a circle, squashed to the rim -->
+        <g transform="translate(215.25 476.5) scale(104.5 127.5)">
+          <g class="bolts" fill="#0b0a0a">
+            <circle cx="1" cy="0" r=".055"/>
+            <circle cx="0.7071" cy="0.7071" r=".055"/>
+            <circle cx="0" cy="1" r=".055"/>
+            <circle cx="-0.7071" cy="0.7071" r=".055"/>
+            <circle cx="-1" cy="0" r=".055"/>
+            <circle cx="-0.7071" cy="-0.7071" r=".055"/>
+            <circle cx="0" cy="-1" r=".055"/>
+            <circle cx="0.7071" cy="-0.7071" r=".055"/>
+          </g>
+        </g>
+
+        <g class="face">
+          <path d="M123.6 476.5C123.6 425.9 172.5 366.5 214.2 366.5C259.5 366.5 304.8 421.5 304.8 476.5C304.8 537.3 264.2 586.5 214.2 586.5C164.2 586.5 123.6 537.3 123.6 476.5Z" fill="#fefefe" stroke="#0b0a0a" stroke-width="10"/>
+
+          <g class="eye eye-l">
+            <g class="eye-open">
+              <ellipse cx="169.7" cy="448.5" rx="21.25" ry="34" fill="#fefefe"/>
+              <g clip-path="url(#wl-eye-l)">
+                <g class="pupil" transform="translate(8 0)">
+                  <path class="iris" d="M166.7 442L156.3 431.6A16 31 0 1 1 153.95 443Z" fill="#0b0a0a"/>
+                </g>
+                <g fill="#fefefe" stroke="#0b0a0a" stroke-width="6">
+                  <path class="lid lid-up" d="M140 380H200V413Q169.7 417.5 140 413Z"/>
+                  <path class="lid lid-low" d="M140 520H200V484Q169.7 479.5 140 484Z"/>
+                </g>
+              </g>
+              <ellipse cx="169.7" cy="448.5" rx="21.25" ry="34" fill="none" stroke="#0b0a0a" stroke-width="7.5"/>
+            </g>
+            <g fill="none" stroke="#0b0a0a" stroke-width="8.5">
+              <path class="v eye-arc" opacity="0" d="M151 458Q169.7 426 188.4 458"/>
+              <path class="v eye-shut" opacity="0" d="M150.5 445Q169.7 465 188.9 445"/>
+              <path class="v eye-cross" opacity="0" d="M155.5 434.5L183.9 462.5M183.9 434.5L155.5 462.5"/>
+            </g>
+          </g>
+
+          <g class="eye eye-r">
+            <g class="eye-open">
+              <ellipse cx="243.2" cy="445" rx="24.75" ry="36.25" fill="#fefefe"/>
+              <g clip-path="url(#wl-eye-r)">
+                <g class="pupil" transform="translate(8 0)">
+                  <path class="iris" d="M239.4 438.3L227.8 426.7A18.5 33 0 1 1 224.85 440.8Z" fill="#0b0a0a"/>
+                </g>
+                <g fill="#fefefe" stroke="#0b0a0a" stroke-width="6">
+                  <path class="lid lid-up" d="M208 372H278V407Q243.2 412 208 407Z"/>
+                  <path class="lid lid-low" d="M208 520H278V483Q243.2 478 208 483Z"/>
+                </g>
+              </g>
+              <ellipse cx="243.2" cy="445" rx="24.75" ry="36.25" fill="none" stroke="#0b0a0a" stroke-width="7.5"/>
+            </g>
+            <g fill="none" stroke="#0b0a0a" stroke-width="8.5">
+              <path class="v eye-arc" opacity="0" d="M221 455Q243.2 420 265.4 455"/>
+              <path class="v eye-shut" opacity="0" d="M220.5 441Q243.2 464 265.9 441"/>
+              <path class="v eye-cross" opacity="0" d="M227.5 429.5L258.9 460.5M258.9 429.5L227.5 460.5"/>
+            </g>
+          </g>
+
+          <!-- The grin's cheek, pushing up under the right eye -->
+          <path class="cheek" opacity="0" d="M229.8 489.3Q249 483.4 272.8 480.6Q262 476.5 255 477.5Q242 480.5 229.8 489.3Z" fill="#0b0a0a" stroke="#0b0a0a" stroke-width="1.5"/>
+
+          <path class="brow brow-l" d="M154 403C162 399 174 396.5 185 399.5Q190 401 189 408Q188.5 412.5 185 412C176 409 165 405 154 403.5Z" fill="#0b0a0a"/>
+          <path class="brow brow-r" d="M223 392Q221 397 223.5 403C230 404.5 236 401 242 401.5C252 402 262 405 270.5 409C264 398 252 390.5 240 388.5C233 387.5 226 388.5 223 392Z" fill="#0b0a0a"/>
+
+          <g class="mouth">
+            <g class="m m-calm">
+              <path d="M194 529Q221 535 250 521" fill="none" stroke="#0b0a0a" stroke-width="8"/>
+            </g>
+            <g class="m m-grin" opacity="0">
+              <path d="M161 519C161 510 166 505 174 505L192 505.3C200 505.5 204 505.5 208.3 505C222 500.5 240 492 258.3 489.2C266 488.5 276 495 279.5 505C282.5 514 279 524 273 532.5C262 547 242 561 220 562.8C196 563.5 170 545 161 519Z" fill="#0b0a0a"/>
+              <path d="M185.8 513.5L200.6 514.6L202.9 527.8L190.4 528.3ZM208 513.7L226.3 508.1L228.7 525.4L210.4 527.8ZM233 503L250.3 497.4L251.5 518.8L235.4 523.1ZM257.2 496.3L264.8 496Q270 499.3 269.5 504Q267.6 510.6 259.9 514.1ZM191.3 536.3L203.7 535.5L205.3 553.5L193 550.3ZM211.3 534.7L229.5 533L232 554.5L213 555.3ZM237.2 530.4L253.8 526.4L256.1 541.4L240 551.9L238.8 551.3ZM261.8 522.1L270.5 520.3L271.9 523.3L263.6 535.5Z" fill="#fefefe" stroke="#fefefe" stroke-width="1.6"/>
+            </g>
+            <g class="m m-laugh" opacity="0">
+              <path d="M166 512C190 512 240 503 277 492C285 515 272 548 246 560C222 571 190 562 175 543C168 534 165 522 166 512Z" fill="#0b0a0a"/>
+              <path d="M175 517.5C200 516 240 508 270.5 499.5C272 505 271.5 510 270 514C244 520 205 527 177.5 528.5C175.5 525 174.5 521 175 517.5Z" fill="#fefefe"/>
+              <path d="M193 549C203 538 236 535 252 546C244 556 212 561 193 549Z" fill="#fc5f42"/>
+            </g>
+            <g class="m m-oh" opacity="0">
+              <ellipse cx="224" cy="531" rx="17" ry="24" fill="#0b0a0a"/>
+            </g>
+            <g class="m m-grit" opacity="0">
+              <path d="M165 522C165 511 172 507 184 507L262 498C274 497 281 503 281.5 514C282 526 276 534 264 536L190 547C174 549 165 538 165 522Z" fill="#0b0a0a"/>
+              <path d="M171 522C171 514.5 175.5 512.5 184.5 512.5L262.5 503.5C270.5 503 275.5 507 276 514.5C276.5 523 272 529 263 530.5L189.5 541.5C178 543 171 535 171 522Z" fill="#fefefe"/>
+              <path d="M169 527.5L278 515.5M188 509L190 545M206 507L208.5 542.5M224 505L226.5 540M242 503L244.5 537M260 501L262.5 534" fill="none" stroke="#0b0a0a" stroke-width="4"/>
+            </g>
+            <g class="m m-wavy" opacity="0">
+              <path d="M184 534q7.5 -12 15 0t15 0t15 0t15 0t15 0" transform="rotate(-7 221 530)" fill="none" stroke="#0b0a0a" stroke-width="7.5"/>
+            </g>
+            <g class="m m-hmm" opacity="0" fill="none" stroke="#0b0a0a">
+              <path d="M212 533Q230 537 246 524" stroke-width="7.5"/>
+              <path d="M250 515Q255 521 251 528" stroke-width="5"/>
+            </g>
+            <g class="m-tongue" opacity="0">
+              <path d="M212 531V545A10 10 0 0 0 232 545V531Z" fill="#fc5f42" stroke="#0b0a0a" stroke-width="5"/>
+              <path d="M222 535V545" fill="none" stroke="#0b0a0a" stroke-width="3"/>
+            </g>
+          </g>
+        </g>
+
+        <!-- Santa: a hat, its tip flopping over to the left -->
+        <g class="skin skin-santa" display="none">
+          <g class="santa-hat">
+            <g transform="translate(173.5 358) rotate(-30)" stroke="#0b0a0a" stroke-width="10">
+              <path d="M66 -8C68 -66 40 -122 -14 -126C-62 -129 -100 -100 -116 -58L-106 -52C-94 -72 -76 -80 -62 -72C-64 -52 -66 -28 -66 -8Z" fill="#d3233a"/>
+              <path d="M-111 -55C-98 -80 -76 -92 -58 -86Q-60 -80 -62 -72C-76 -80 -94 -72 -106 -52Z" fill="#9c1a2c" stroke="none"/>
+              <circle cx="-112" cy="-50" r="17" fill="#fefefe"/>
+              <path d="M-74 6Q0 -36 74 6" fill="none" stroke-width="40"/>
+              <path d="M-74 6Q0 -36 74 6" fill="none" stroke="#fefefe" stroke-width="29"/>
+            </g>
+          </g>
+        </g>
+      </g>
+
+      <!-- The jib goes behind the post, which is drawn before the drum -->
+      <g clip-path="url(#wl-off-post)">
+        <g class="boom">
+          <g class="plumb">
+            <!-- The server, which hangs from the hook or rests on the ground -->
+            <g class="carry">
+              <g class="lift">
+                <g transform="translate(0 70)">
+                  <g class="load">
+                    <g class="sling">
+                      <path d="M497 236H529V268L538 276L513 290L490 278L497 268Z" fill="#0b0a0a"/>
+                      <g class="chain">
+                        <use href="#wl-link-edge" transform="translate(464.6 302.1) rotate(-36.3)"/>
+                        <use href="#wl-link-edge" transform="translate(427.1 329.6) rotate(-36.3)"/>
+                        <use href="#wl-link" transform="translate(483.3 288.3) rotate(-36.3)"/>
+                        <use href="#wl-link" transform="translate(445.8 315.8) rotate(-36.3)"/>
+                        <use href="#wl-link" transform="translate(408.3 343.3) rotate(-36.3)"/>
+                        <use href="#wl-link-edge" transform="translate(530 276.2) rotate(35.3)"/>
+                        <use href="#wl-link-edge" transform="translate(568.9 303.7) rotate(35.3)"/>
+                        <use href="#wl-link-edge" transform="translate(607.8 331.2) rotate(35.3)"/>
+                        <use href="#wl-link" transform="translate(549.5 290) rotate(35.3)"/>
+                        <use href="#wl-link" transform="translate(588.4 317.5) rotate(35.3)"/>
+                        <use href="#wl-link" transform="translate(627.3 345) rotate(35.3)"/>
+                      </g>
+                    </g>
+                    <g class="server" stroke="#0b0a0a" stroke-width="19" paint-order="stroke">
+                      <path class="cavity" d="M509 378L673 363.6V427.9L509 443.3Z" fill="#0b0a0a"/>
+                      <g class="slide">
+                        <path d="M453 371.8L617 357.4L673 363.6L509 378Z" fill="#0b0a0a"/>
+                        <path class="c-frame" d="M448 377.3L504 382.9V439.3L448 431.4Z" fill="#6f3968"/>
+                        <path class="c-light" d="M448 377.3L504 382.9V388.9L448 383.3Z" fill="#aa81a4" stroke="none"/>
+                      </g>
+                      <path d="M419 362.5L504 356.5L619 362.5L504 369.5Z" fill="#424141"/>
+                      <path d="M368.5 365.3L500 378.5V442.7L368.5 424.3Z" fill="#424141"/>
+                      <g class="slide">
+                        <path class="c-frame" d="M509 378L673 363.6V427.9L509 443.3Z" fill="#6f3968"/>
+                        <path class="c-light" d="M509 378L673 363.6V369.6L509 384Z" fill="#aa81a4" stroke="none"/>
+                        <use href="#wl-slots" stroke="none"/>
+                        <g class="lamps" stroke="none">
+                          <circle cx="526" cy="396.700" r="8" fill="#0b0a0a"/>
+                          <circle cx="546" cy="395.300" r="8" fill="#0b0a0a"/>
+                          <g class="lit">
+                            <circle class="lamp lamp-on" cx="526" cy="396.700" r="4.300" fill="#fefefe"/>
+                            <circle class="lamp lamp-act" cx="546" cy="395.300" r="4.300" fill="#fefefe"/>
+                          </g>
+                        </g>
+                      </g>
+                      <g class="skin skin-spring" display="none">
+                        <path d="M366 368L372 348L382 362L390 336L400 358L412 340L420 356L434 334L444 354L458 338L466 352L480 330L490 350L504 336L514 350L528 326L538 346L552 334L560 348L576 328L584 346L598 336L606 350L620 330L628 348L642 340L648 354L662 342L668 358L676 366L612 372L504 382L366 370Z" fill="#7fc96b" stroke-width="12"/>
+                        <use href="#wl-daisy" transform="translate(430 336)" stroke-width="0"/>
+                        <use href="#wl-daisy" transform="translate(560 326) scale(1.15)" stroke-width="0"/>
+                        <use href="#wl-daisy" transform="translate(640 336) scale(.9)" stroke-width="0"/>
+                      </g>
+                      <g class="skin skin-santa" display="none">
+                        <path d="M362 362Q372 344 398 349Q420 336 446 345Q468 332 492 340Q512 328 536 340Q560 330 584 343Q608 334 630 348Q656 340 672 356Q684 360 676 368L612 374Q606 386 598 376L552 380Q545 392 538 382L504 385L446 379Q440 390 432 378L366 370Q356 368 362 362Z" fill="#fefefe" stroke-width="12"/>
+                      </g>
+                    </g>
+                    <!-- What it holds, rising from behind its drawer front when that is out -->
+                    <g class="guts" stroke="#0b0a0a" paint-order="stroke">
+                      <g class="slide" clip-path="url(#wl-rim)">
+                        <g class="part heatsink">
+                          <path d="M520 386V338.0L526 337.5V347.5L532 346.9V336.9L538 336.4V346.4L544 345.9V335.9L550 335.4V345.4L556 344.8V334.8L562 334.3V344.3V382Z" fill="#aa81a4" stroke-width="11"/>
+                        </g>
+                        <g class="part ram">
+                          <path d="M574 388V330.0L583 329.2V388ZM588 388V328.8L597 328.0V388ZM602 388V327.5L611 326.8V388Z" fill="#fefefe" stroke-width="11"/>
+                          <path d="M575.5 336.5h6v6.5h-6ZM575.5 347.5h6v6.5h-6ZM589.5 335.3h6v6.5h-6ZM589.5 346.3h6v6.5h-6ZM603.5 334.0h6v6.5h-6ZM603.5 345.0h6v6.5h-6Z" fill="#0b0a0a" stroke="none"/>
+                        </g>
+                        <g class="part fan">
+                          <circle cx="645" cy="344" r="22" fill="#424141" stroke-width="11"/>
+                          <g class="blades" fill="#fefefe" stroke-width="4">
+                            <path d="M645 340C636.500 334.500 637.500 326 644 325.500C650.500 325.500 651.500 333.500 645 340Z"/>
+                            <path d="M645 340C636.500 334.500 637.500 326 644 325.500C650.500 325.500 651.500 333.500 645 340Z" transform="rotate(120 645 344)"/>
+                            <path d="M645 340C636.500 334.500 637.500 326 644 325.500C650.500 325.500 651.500 333.500 645 340Z" transform="rotate(240 645 344)"/>
+                          </g>
+                          <circle class="c-body" cx="645" cy="344" r="5.500" fill="#fc5f42" stroke-width="7"/>
+                        </g>
+                      </g>
+                    </g>
+                  </g>
+                </g>
+              </g>
+            </g>
+
+            <!-- The hook, on a cable paid out from the sheave at the jib's tip -->
+            <g class="hook">
+              <g class="cable">
+                <rect x="503" y="108" width="9" height="72" fill="#0b0a0a"/>
+                <rect x="506.5" y="108" width="2" height="72" fill="#5a5858"/>
+              </g>
+              <g class="drop">
+                <g transform="translate(0 70)">
+                  <circle cx="473.5" cy="204" r="10.5" fill="#0b0a0a"/>
+                  <use class="hook-body" href="#wl-hook-shape" fill="#424141" stroke="#0b0a0a" stroke-width="20" paint-order="stroke"/>
+                  <g class="skin skin-santa" display="none">
+                    <use href="#wl-hook-shape" fill="url(#wl-candy)"/>
+                  </g>
+                  <g class="skin skin-spring" display="none">
+                    <use href="#wl-hook-shape" fill="url(#wl-egg)"/>
+                  </g>
+                  <path d="M507.5 110V162C508 172 524 171 530.5 179.5A33 33 0 0 1 538 203C538.5 218 530 232 516 241C530 236.5 544.5 222 544.5 203A39.5 39.5 0 0 0 532.9 175.1C526 168 512 170 512 160V110Z" fill="#fefefe"/>
+                  <rect x="494.5" y="99" width="26" height="18" rx="6" fill="#0b0a0a"/>
+                </g>
+              </g>
+            </g>
+          </g>
+
+          <g class="c-frame" stroke="#0b0a0a" stroke-width="20" paint-order="stroke" fill="#6f3968">
+            <path d="M236 205.5L480 83.5H514.5Q517.5 83.5 517.5 86.5V133.7Q517.5 136.7 514.5 136.7H481L463.3 127.5L236 267.2Z"/>
+            <path d="M528 83H531Q538.5 83 538.5 90.5V129Q538.5 136.5 531 136.5H528Z"/>
+          </g>
+          <path d="M236 205.5L480 83.5H517.5V91H481.5L236 214.5ZM528 83H531Q538.5 83 538.5 90.5V97L528 89Z" class="c-light" fill="#aa81a4"/>
+          <g class="skin skin-santa" display="none">
+            <path d="M290 181Q282 176 290 169.5Q306 142 330 149.5Q348 122 372 128.5Q390 100 414 107.5Q432 80 456 86.5Q466 70 482 71Q499 60 515 70Q526 75 521 87L481 87L290 181Z" fill="#fefefe" stroke="#0b0a0a" stroke-width="12" paint-order="stroke"/>
+          </g>
+          <g class="skin skin-spring" display="none">
+            <path d="M292 176Q330 150 360 146Q392 128 412 112Q440 98 470 88" fill="none" stroke="#0b0a0a" stroke-width="12"/>
+            <path d="M292 176Q330 150 360 146Q392 128 412 112Q440 98 470 88" fill="none" stroke="#7fc96b" stroke-width="5"/>
+            <g fill="#7fc96b" stroke="#0b0a0a" stroke-width="4">
+              <path d="M322 158Q318 140 332 132Q336 148 322 158Z"/>
+              <path d="M392 128Q396 110 412 108Q404 124 392 128Z"/>
+              <path d="M446 98Q444 80 460 74Q462 90 446 98Z"/>
+            </g>
+            <use href="#wl-daisy" transform="translate(360 142) scale(.95)"/>
+            <use href="#wl-daisy" transform="translate(430 100) scale(.8)"/>
+          </g>
+          <circle cx="494.5" cy="108" r="15" fill="#0b0a0a"/>
+          <circle cx="494.5" cy="108" r="4.8" fill="#fefefe"/>
+        </g>
+      </g>
+
+      <g class="winch">
+        <!-- Spring: a bunny's ears. They're in front of the jib, so
+           they're drawn after it, in a .winch of their own (which moves as the drum does), with
+           the drum clipped off so their roots stay behind it. -->
+        <g class="skin skin-spring" display="none">
+          <g clip-path="url(#wl-off-drum)">
+            <g stroke="#0b0a0a" stroke-width="10">
+              <g class="ear ear-l">
+                <g transform="translate(172 352) rotate(-22) scale(1.08)">
+                  <path d="M-21 2C-34 -40 -32 -112 0 -136C32 -112 34 -40 21 2Z" fill="#fefefe"/>
+                  <path d="M-9 -6C-17 -44 -16 -100 0 -118C16 -100 17 -44 9 -6Z" fill="#f7a8c4" stroke="none"/>
+                </g>
+              </g>
+              <g class="ear ear-r">
+                <g transform="translate(286 344) rotate(22) scale(1.08)">
+                  <path d="M-21 2C-34 -40 -32 -112 0 -136C32 -112 34 -40 21 2Z" fill="#fefefe"/>
+                  <path d="M-9 -6C-17 -44 -16 -100 0 -118C16 -100 17 -44 9 -6Z" fill="#f7a8c4" stroke="none"/>
+                </g>
+              </g>
+            </g>
+          </g>
+          <!-- The drum's outline again, over the ears' roots: they end under it, not on its edge -->
+          <path d="M125.28 383.30A118.75 145 0 0 1 216.25 331.5H272A118.75 145 0 0 1 362.97 383.30" fill="none" stroke="#0b0a0a" stroke-width="10"/>
+        </g>
+      </g>
+
+      <!-- Extras the reactions show. Every set's zzz rise where its sweat flies, beside the drum -->
+      <g class="fx fx-sweat" opacity="0" fill="#fefefe" stroke="#0b0a0a" stroke-width="5">
+        <g transform="translate(103.4 382.5) rotate(-55)"><path d="M0 14C-6 5 -9 0 -9 -4A9 9 0 0 1 9 -4C9 0 6 5 0 14Z"/></g>
+        <g transform="translate(137.3 342.1) rotate(-35)"><path d="M0 14C-6 5 -9 0 -9 -4A9 9 0 0 1 9 -4C9 0 6 5 0 14Z"/></g>
+        <g transform="translate(83.2 434.1) rotate(-75)"><path d="M0 14C-6 5 -9 0 -9 -4A9 9 0 0 1 9 -4C9 0 6 5 0 14Z"/></g>
+      </g>
+      <g class="fx fx-zzz" opacity="0" fill="none" stroke="#0b0a0a">
+        <path stroke-width="7" d="M66 432H90L66 458H90"/>
+        <path stroke-width="6" d="M70 384H89L70 405H89"/>
+        <path stroke-width="5" d="M90 344H104L90 360H104"/>
+      </g>
+      <g class="fx fx-dots" opacity="0" fill="#fefefe" stroke="#0b0a0a" stroke-width="5">
+        <circle cx="154" cy="322" r="6"/>
+        <circle cx="131" cy="298" r="9"/>
+        <circle cx="102" cy="267" r="12.5"/>
+      </g>
+      <g class="fx fx-lines" opacity="0" fill="none" stroke="#0b0a0a" stroke-width="8">
+        <path d="M130 348L114 322M100 392L72 380M168 318L162 290"/>
+      </g>
+      <g class="fx fx-sparkle" opacity="0" fill="#fefefe" stroke="#0b0a0a" stroke-width="4.5">
+        <path d="M120 294Q123.800 314.200 144 318Q123.800 321.800 120 342Q116.200 321.800 96 318Q116.200 314.200 120 294Z"/>
+        <path d="M160 263Q162.400 275.600 175 278Q162.400 280.400 160 293Q157.600 280.400 145 278Q157.600 275.600 160 263Z"/>
+        <path d="M88 359Q90.100 369.900 101 372Q90.100 374.100 88 385Q85.900 374.100 75 372Q85.900 369.900 88 359Z"/>
+      </g>
+      <g class="fx fx-stars c-light" opacity="0" fill="#aa81a4" stroke="#0b0a0a" stroke-width="4.5">
+        <path d="M140 279L144.400 289.900L156.200 290.700L147.100 298.300L150 309.800L140 303.500L130 309.800L132.900 298.300L123.800 290.700L135.600 289.900Z"/>
+        <path d="M140 279L144.400 289.900L156.200 290.700L147.100 298.300L150 309.800L140 303.500L130 309.800L132.900 298.300L123.800 290.700L135.600 289.900Z"/>
+        <path d="M140 279L144.400 289.900L156.200 290.700L147.100 298.300L150 309.800L140 303.500L130 309.800L132.900 298.300L123.800 290.700L135.600 289.900Z"/>
+      </g>
+
+      <!-- Spring's extras, in place of the plain ones, clear of the ears -->
+      <g class="skin skin-spring" display="none">
+        <g class="fx fx-sweat" opacity="0" fill="#fefefe" stroke="#0b0a0a" stroke-width="5">
+          <g transform="translate(64 412) rotate(-62)"><path d="M0 14C-6 5 -9 0 -9 -4A9 9 0 0 1 9 -4C9 0 6 5 0 14Z"/></g>
+          <g transform="translate(84 446) rotate(-78)"><path d="M0 14C-6 5 -9 0 -9 -4A9 9 0 0 1 9 -4C9 0 6 5 0 14Z"/></g>
+          <g transform="translate(80 500) rotate(-95)"><path d="M0 14C-6 5 -9 0 -9 -4A9 9 0 0 1 9 -4C9 0 6 5 0 14Z"/></g>
+        </g>
+        <g class="fx fx-zzz" opacity="0" fill="none" stroke="#0b0a0a">
+          <path stroke-width="7" d="M60 492H82L60 516H82"/>
+          <path stroke-width="6" d="M46 456H64L46 476H64"/>
+          <path stroke-width="5" d="M38 426H51L38 441H51"/>
+        </g>
+        <g class="fx fx-dots" opacity="0" fill="#fefefe" stroke="#0b0a0a" stroke-width="5">
+          <circle cx="112" cy="342" r="6"/>
+          <circle cx="88" cy="316" r="9"/>
+          <circle cx="58" cy="284" r="12.5"/>
+        </g>
+        <g class="fx fx-lines" opacity="0" fill="none" stroke="#0b0a0a" stroke-width="8">
+          <path d="M100 330L78 308M84 394L56 384M146 196L142 168"/>
+        </g>
+        <!-- Blossoms for sparkles: petals, then the middle -->
+        <g class="fx fx-sparkle" opacity="0" stroke="#0b0a0a" stroke-width="4">
+          <path d="M77.5 240.3a8.5 8.5 0 1 0 16.9 0a8.5 8.5 0 1 0 -16.9 0ZM88.7 248.4a8.5 8.5 0 1 0 16.9 0a8.5 8.5 0 1 0 -16.9 0ZM84.4 261.5a8.5 8.5 0 1 0 16.9 0a8.5 8.5 0 1 0 -16.9 0ZM70.7 261.5a8.5 8.5 0 1 0 16.9 0a8.5 8.5 0 1 0 -16.9 0ZM66.4 248.4a8.5 8.5 0 1 0 16.9 0a8.5 8.5 0 1 0 -16.9 0Z" fill="#fefefe"/>
+          <path d="M79.5 252a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0Z" fill="#ffc83d"/>
+          <path d="M143.5 167.0a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0ZM152.1 173.2a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0ZM148.8 183.3a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0ZM138.2 183.3a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0ZM134.9 173.2a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0Z" fill="#f7a8c4"/>
+          <path d="M145.0 176a5.0 5.0 0 1 0 10.0 0a5.0 5.0 0 1 0 -10.0 0Z" fill="#ffc83d"/>
+          <path d="M52.5 393.6a7.5 7.5 0 1 0 14.9 0a7.5 7.5 0 1 0 -14.9 0ZM62.4 400.8a7.5 7.5 0 1 0 14.9 0a7.5 7.5 0 1 0 -14.9 0ZM58.6 412.4a7.5 7.5 0 1 0 14.9 0a7.5 7.5 0 1 0 -14.9 0ZM46.4 412.4a7.5 7.5 0 1 0 14.9 0a7.5 7.5 0 1 0 -14.9 0ZM42.7 400.8a7.5 7.5 0 1 0 14.9 0a7.5 7.5 0 1 0 -14.9 0Z" fill="#fefefe"/>
+          <path d="M54.2 404a5.8 5.8 0 1 0 11.5 0a5.8 5.8 0 1 0 -11.5 0Z" fill="#ffc83d"/>
+        </g>
+        <!-- Easter eggs, smaller, circling on top of the head between the ears -->
+        <g class="fx fx-stars" opacity="0" stroke="#0b0a0a" stroke-width="4.5" transform="translate(42 147) scale(.9)">
+          <path d="M205.0 139.0C218.5 139.0 223.0 160.0 223.0 166.0A18.0 18.0 0 0 1 187.0 166.0C187.0 160.0 191.5 139.0 205.0 139.0Z" fill="#f7a8c4"/>
+          <path d="M205.0 139.0C218.5 139.0 223.0 160.0 223.0 166.0A18.0 18.0 0 0 1 187.0 166.0C187.0 160.0 191.5 139.0 205.0 139.0Z" fill="#ffd95a"/>
+          <path d="M205.0 139.0C218.5 139.0 223.0 160.0 223.0 166.0A18.0 18.0 0 0 1 187.0 166.0C187.0 160.0 191.5 139.0 205.0 139.0Z" fill="#c9b6f2"/>
+        </g>
+      </g>
+
+      <!-- Santa's extras, in place of the ones above, around the hat rather than on it -->
+      <g class="skin skin-santa" display="none">
+        <g class="fx fx-sweat" opacity="0" fill="#fefefe" stroke="#0b0a0a" stroke-width="5">
+          <g transform="translate(64 412) rotate(-62)"><path d="M0 14C-6 5 -9 0 -9 -4A9 9 0 0 1 9 -4C9 0 6 5 0 14Z"/></g>
+          <g transform="translate(84 446) rotate(-78)"><path d="M0 14C-6 5 -9 0 -9 -4A9 9 0 0 1 9 -4C9 0 6 5 0 14Z"/></g>
+          <g transform="translate(80 500) rotate(-95)"><path d="M0 14C-6 5 -9 0 -9 -4A9 9 0 0 1 9 -4C9 0 6 5 0 14Z"/></g>
+        </g>
+        <g class="fx fx-zzz" opacity="0" fill="none" stroke="#0b0a0a">
+          <path stroke-width="7" d="M60 492H82L60 516H82"/>
+          <path stroke-width="6" d="M46 456H64L46 476H64"/>
+          <path stroke-width="5" d="M38 426H51L38 441H51"/>
+        </g>
+        <g class="fx fx-lines" opacity="0" fill="none" stroke="#0b0a0a" stroke-width="8">
+          <path d="M62 246L44 228M128 226L124 202M178 226L186 206"/>
+        </g>
+        <!-- Snowflakes for sparkles: each an outline, then the flake -->
+        <g class="fx fx-sparkle" opacity="0" fill="none" stroke-linecap="round">
+          <g transform="translate(58 238) scale(1.4)">
+            <path d="M0 -12V12M-10.4 -6L10.4 6M-10.4 6L10.4 -6" stroke="#0b0a0a" stroke-width="9"/>
+            <path d="M0 -12V12M-10.4 -6L10.4 6M-10.4 6L10.4 -6" stroke="#fefefe" stroke-width="3.5"/>
+          </g>
+          <g transform="translate(182 220)">
+            <path d="M0 -12V12M-10.4 -6L10.4 6M-10.4 6L10.4 -6" stroke="#0b0a0a" stroke-width="9"/>
+            <path d="M0 -12V12M-10.4 -6L10.4 6M-10.4 6L10.4 -6" stroke="#fefefe" stroke-width="3.5"/>
+          </g>
+          <g transform="translate(78 432) scale(1.3)">
+            <path d="M0 -12V12M-10.4 -6L10.4 6M-10.4 6L10.4 -6" stroke="#0b0a0a" stroke-width="9"/>
+            <path d="M0 -12V12M-10.4 -6L10.4 6M-10.4 6L10.4 -6" stroke="#fefefe" stroke-width="3.5"/>
+          </g>
+        </g>
+        <!-- Gold stars, circling over the hat -->
+        <g class="fx fx-stars" opacity="0" fill="#ffc83d" stroke="#0b0a0a" stroke-width="4.5" transform="translate(-20 -89)">
+          <path d="M140 279L144.400 289.900L156.200 290.700L147.100 298.300L150 309.800L140 303.500L130 309.800L132.900 298.300L123.800 290.700L135.600 289.900Z"/>
+          <path d="M140 279L144.400 289.900L156.200 290.700L147.100 298.300L150 309.800L140 303.500L130 309.800L132.900 298.300L123.800 290.700L135.600 289.900Z"/>
+          <path d="M140 279L144.400 289.900L156.200 290.700L147.100 298.300L150 309.800L140 303.500L130 309.800L132.900 298.300L123.800 290.700L135.600 289.900Z"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
